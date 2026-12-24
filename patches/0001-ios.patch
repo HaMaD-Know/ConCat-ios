@@ -141,10 +141,10 @@ index ecbc797b..1905734e 100644
      }
 diff --git a/src/crates/concat-host/src/container.rs b/src/crates/concat-host/src/container.rs
 new file mode 100644
-index 00000000..8489c7ee
+index 00000000..7885e624
 --- /dev/null
 +++ b/src/crates/concat-host/src/container.rs
-@@ -0,0 +1,174 @@
+@@ -0,0 +1,178 @@
 +// SPDX-License-Identifier: AGPL-3.0-or-later
 +
 +//! An iPhone app's files, found again after an update.
@@ -166,6 +166,10 @@ index 00000000..8489c7ee
 +/// How far below a folder [`follow`] looks: the projects' folder, a
 +/// project, and the folders in it.
 +const DEPTH: usize = 3;
++
++/// What a project (`project.concat`, `concat.json`) and the settings are
++/// written as: text, with every path whole between quotes.
++const OURS: [&str; 3] = ["concat", "json", "toml"];
 +
 +/// Brings the app-folder paths in the settings and project files under
 +/// `folders` up to `home`, the folder the app has now. How many files were
@@ -196,7 +200,7 @@ index 00000000..8489c7ee
 +        }
 +        let ours = path
 +            .extension()
-+            .is_some_and(|extension| extension == "json" || extension == "toml");
++            .is_some_and(|extension| OURS.iter().any(|ours| extension == *ours));
 +        if !kind.is_file() || !ours {
 +            continue;
 +        }
@@ -303,12 +307,12 @@ index 00000000..8489c7ee
 +        let project = root.join("Documents/Concat/Holiday");
 +        std::fs::create_dir_all(&project).unwrap();
 +        let text = format!(r#"{{"path":"{OLD}/Documents/Imported/x.mov"}}"#);
-+        std::fs::write(project.join("concat.json"), &text).unwrap();
++        std::fs::write(project.join("project.concat"), &text).unwrap();
 +        std::fs::write(project.join("notes.txt"), &text).unwrap();
 +        let folder = root.join("Documents/Concat");
 +        assert_eq!(follow(Path::new(NOW), &[&folder, &root.join("gone")]), 1);
 +        assert_eq!(
-+            std::fs::read_to_string(project.join("concat.json")).unwrap(),
++            std::fs::read_to_string(project.join("project.concat")).unwrap(),
 +            text.replace(OLD, NOW)
 +        );
 +        assert_eq!(
@@ -5946,7 +5950,7 @@ index 4d863417..b23aac1e 100644
          let fps = state.frame_rate().round().max(1.0);
          let at = (state.playhead * fps).round() + frames;
 diff --git a/src/crates/concat/src/main.rs b/src/crates/concat/src/main.rs
-index fec0b6db..b7e9b7b1 100644
+index fec0b6db..6f1d4989 100644
 --- a/src/crates/concat/src/main.rs
 +++ b/src/crates/concat/src/main.rs
 @@ -1,7 +1,7 @@
@@ -5958,6 +5962,16 @@ index fec0b6db..b7e9b7b1 100644
  //! Everything is in the library; see `lib.rs`.
  
  // Hide the console window on Windows in release builds.
+@@ -63,7 +63,8 @@ fn main() -> Result<(), slint::PlatformError> {
+     }
+     // This program serves export workers (the table above), so the
+     // exports its API starts - an agent's, a script's - run in one too, as
+-    // the Export sheet's do (#762).
++    // the Export sheet's do (#762). Not on iOS, which starts no processes.
++    #[cfg(not(target_os = "ios"))]
+     if let Ok(program) = std::env::current_exe() {
+         concat_host::export_apart::serve_from(program);
+     }
 diff --git a/src/crates/concat/src/meters.rs b/src/crates/concat/src/meters.rs
 index f587078f..84be57b0 100644
 --- a/src/crates/concat/src/meters.rs
@@ -6876,7 +6890,7 @@ index 74c1858d..9b75bd31 100644
              gpu_switchable: cfg!(any(windows, target_os = "linux", target_os = "macos")),
              magnetic: studio.prefs.magnetic(),
 diff --git a/src/crates/concat/src/panes/speech.rs b/src/crates/concat/src/panes/speech.rs
-index 6a7cfc39..68680c0b 100644
+index 6a7cfc39..7d4735d8 100644
 --- a/src/crates/concat/src/panes/speech.rs
 +++ b/src/crates/concat/src/panes/speech.rs
 @@ -288,7 +288,7 @@ impl Studio {
@@ -6888,6 +6902,18 @@ index 6a7cfc39..68680c0b 100644
              crate::add_pane(self, PaneKind::Speech);
          } else if !self.speech.open
              && docked
+@@ -755,8 +755,9 @@ impl SpeechPane {
+                 // CONCAT_SPEAK_IN_PROCESS keeps it here.
+                 let spoken = match apart
+                     .then(|| {
+-                        std::env::var_os("CONCAT_SPEAK_IN_PROCESS")
+-                            .is_none()
++                        // iOS starts no other processes.
++                        (!cfg!(target_os = "ios")
++                            && std::env::var_os("CONCAT_SPEAK_IN_PROCESS").is_none())
+                             .then(std::env::current_exe)
+                             .and_then(Result::ok)
+                     })
 diff --git a/src/crates/concat/src/panes/start.rs b/src/crates/concat/src/panes/start.rs
 index a40af373..7e649f83 100644
 --- a/src/crates/concat/src/panes/start.rs
@@ -7131,6 +7157,20 @@ index 87bffcca..5922970f 100644
      }
  
      #[test]
+diff --git a/src/crates/concat/src/panes/transcript.rs b/src/crates/concat/src/panes/transcript.rs
+index 04834290..d43386bf 100644
+--- a/src/crates/concat/src/panes/transcript.rs
++++ b/src/crates/concat/src/panes/transcript.rs
+@@ -1327,7 +1327,8 @@ fn apart(
+     request: &TranscribeRequest,
+     report: impl FnMut(JobStage),
+ ) -> Option<Result<Vec<concat_speech::transcribe::Segment>, Halt>> {
+-    if std::env::var_os("CONCAT_TRANSCRIBE_IN_PROCESS").is_some() {
++    // iOS starts no other processes.
++    if cfg!(target_os = "ios") || std::env::var_os("CONCAT_TRANSCRIBE_IN_PROCESS").is_some() {
+         return None;
+     }
+     let program = std::env::current_exe().ok()?;
 diff --git a/src/crates/concat/src/panes/voiceover.rs b/src/crates/concat/src/panes/voiceover.rs
 index e5ee91c7..8c1844fc 100644
 --- a/src/crates/concat/src/panes/voiceover.rs
@@ -9246,10 +9286,10 @@ index 00000000..9ba45357
 +}
 diff --git a/src/crates/concat/ui/phone/editor.slint b/src/crates/concat/ui/phone/editor.slint
 new file mode 100644
-index 00000000..c0773c0f
+index 00000000..80f96633
 --- /dev/null
 +++ b/src/crates/concat/ui/phone/editor.slint
-@@ -0,0 +1,1857 @@
+@@ -0,0 +1,1859 @@
 +// SPDX-License-Identifier: AGPL-3.0-or-later
 +// SPDX-FileCopyrightText: 2026 Jareer Abdullah and Concat contributors
 +
@@ -10928,6 +10968,8 @@ index 00000000..c0773c0f
 +        }
 +
 +        if root.sheet == "clip-text": TextPanel {
++            // Its words' box would hold the panel to the desk's width.
++            width: root.width;
 +            focus-wanted: root.words-wanted;
 +            focus-taken => { root.words-wanted = false; }
 +            selected: Editor.selected-clip;

@@ -20,6 +20,6 @@ for patch in "$root"/patches/*.patch; do
   echo "Applying $(basename "$patch")"
   git -C "$dir" apply --whitespace=nowarn "$patch"
 done
-python3 "$root/scripts/rename.py" "$dir" "$APP_NAME"
+python3 "$root/scripts/rename.py" "$dir" "$APP_NAME" "$APP_REPO"
 echo "$stamp" > "$dir/.port-stamp"
 echo "Concat at $ENGINE_COMMIT is ready in $dir, as $APP_NAME"
