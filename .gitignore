@@ -1,0 +1,6 @@
+/build/
+/App/*.xcodeproj
+/App/Generated/
+/App/Info.plist
+.DS_Store
+xcuserdata/

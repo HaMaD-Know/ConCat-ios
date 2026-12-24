@@ -1,0 +1,56 @@
+name: iOS
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+
+jobs:
+  # The engine changes far less often than the app, so what it builds is
+  # cached whole under what it is built from.
+  engine:
+    name: Engine (${{ matrix.target }})
+    runs-on: macos-26
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-apple-ios, aarch64-apple-ios-sim]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Built engine (cached)
+        id: built
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/out
+            build/bindings
+          key: engine-${{ matrix.target }}-${{ hashFiles('engine.env', 'patches/**', 'scripts/build-engine.sh', 'scripts/ffmpeg-ios.sh') }}
+      - name: FFmpeg (cached)
+        if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: build/ffmpeg/${{ matrix.target }}
+          key: ffmpeg-${{ matrix.target }}-${{ hashFiles('scripts/ffmpeg-ios.sh') }}
+      - name: Build
+        if: steps.built.outputs.cache-hit != 'true'
+        run: scripts/build-engine.sh ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-${{ matrix.target }}
+          path: |
+            build/out
+            build/bindings
+          retention-days: 3
+          compression-level: 3
