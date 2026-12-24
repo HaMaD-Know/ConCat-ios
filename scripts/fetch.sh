@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Fetches Concat's source at the commit engine.env names into build/engine
-# and applies patches/ to it.
+# Fetches Concat's source at the commit port.env names into build/source,
+# applies patches/ to it and puts the app's own name in the interface.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-source "$root/engine.env"
-dir=$root/build/engine
-stamp=$(cat "$root/engine.env" "$root"/patches/*.patch | shasum -a 256 | cut -d' ' -f1)
+source "$root/port.env"
+dir=$root/build/source
+stamp=$(cat "$root/port.env" "$root/scripts/rename.py" "$root/assets/icon.png" "$root"/patches/*.patch | shasum -a 256 | cut -d' ' -f1)
 if [ -f "$dir/.port-stamp" ] && [ "$(cat "$dir/.port-stamp")" = "$stamp" ]; then
-  echo "Engine source is ready in $dir"
+  echo "The source is ready in $dir"
   exit 0
 fi
 mkdir -p "$dir"
@@ -20,5 +20,6 @@ for patch in "$root"/patches/*.patch; do
   echo "Applying $(basename "$patch")"
   git -C "$dir" apply --whitespace=nowarn "$patch"
 done
+python3 "$root/scripts/rename.py" "$dir" "$APP_NAME"
 echo "$stamp" > "$dir/.port-stamp"
-echo "Engine $ENGINE_VERSION ($ENGINE_COMMIT) is ready in $dir"
+echo "Concat at $ENGINE_COMMIT is ready in $dir, as $APP_NAME"

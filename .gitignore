@@ -1,6 +1,5 @@
 /build/
-/App/*.xcodeproj
-/App/Generated/
-/App/Info.plist
+/build.log
+/smoke/
 .DS_Store
-xcuserdata/
+__pycache__/

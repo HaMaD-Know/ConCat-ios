@@ -3,54 +3,95 @@ name: iOS
 on:
   push:
     branches: [main, "claude/**"]
+    paths-ignore: ["**.md"]
   pull_request:
   workflow_dispatch:
 
 concurrency:
   group: ios-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 env:
-  IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+  BUILD_NUMBER: ${{ github.run_number }}
 
 jobs:
-  # The engine changes far less often than the app, so what it builds is
-  # cached whole under what it is built from.
-  engine:
-    name: Engine (${{ matrix.target }})
-    runs-on: macos-26
-    timeout-minutes: 150
+  build:
+    name: ${{ matrix.name }}
+    runs-on: macos-15
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
-        target: [aarch64-apple-ios, aarch64-apple-ios-sim]
+        include:
+          - { target: aarch64-apple-ios, name: iPhone and iPad }
+          - { target: aarch64-apple-ios-sim, name: Simulator test }
     steps:
       - uses: actions/checkout@v4
-      - name: Built engine (cached)
-        id: built
-        uses: actions/cache@v4
-        with:
-          path: |
-            build/out
-            build/bindings
-          key: engine-${{ matrix.target }}-${{ hashFiles('engine.env', 'patches/**', 'scripts/build-engine.sh', 'scripts/ffmpeg-ios.sh') }}
+      - name: Source
+        run: scripts/fetch.sh
+      - name: Tools
+        run: |
+          command -v cmake || brew install cmake
+          xcodebuild -version
+          (cd build/source/src && rustc --version)
+
+      # Restored and saved apart, so a finished FFmpeg is kept whatever
+      # happens to the Rust build after it.
       - name: FFmpeg (cached)
-        if: steps.built.outputs.cache-hit != 'true'
-        uses: actions/cache@v4
+        id: ffmpeg
+        uses: actions/cache/restore@v4
         with:
-          path: build/ffmpeg/${{ matrix.target }}
-          key: ffmpeg-${{ matrix.target }}-${{ hashFiles('scripts/ffmpeg-ios.sh') }}
-      - name: Build
-        if: steps.built.outputs.cache-hit != 'true'
-        run: scripts/build-engine.sh ${{ matrix.target }}
+          path: build/ffmpeg
+          key: ffmpeg-${{ matrix.target }}-${{ hashFiles('build/source/src/scripts/ffmpeg-mobile.sh') }}
+      - name: FFmpeg
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        run: |
+          source port.env
+          IPHONEOS_DEPLOYMENT_TARGET=$MIN_IOS FFMPEG_WORK_DIR="$PWD/build/ffmpeg-src" \
+            build/source/src/scripts/ffmpeg-mobile.sh ${{ matrix.target }} "$PWD/build/ffmpeg/${{ matrix.target }}"
+      - name: FFmpeg (save)
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/ffmpeg
+          key: ${{ steps.ffmpeg.outputs.cache-primary-key }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: build/source/src
+          key: ${{ matrix.target }}
+          cache-on-failure: true
+
+      - name: App
+        run: |
+          set -o pipefail
+          scripts/build.sh ${{ matrix.target }} 2>&1 | tee build.log
+      - name: The errors, on the run's page
+        if: failure()
+        run: |
+          { echo '```'; grep -E -A12 '^error|ld: |Undefined symbols' build.log | head -150; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Start it, export a clip and photograph it
+        if: matrix.target == 'aarch64-apple-ios-sim'
+        timeout-minutes: 40
+        run: |
+          source port.env
+          scripts/smoke.sh --out smoke --wait 30 \
+            --export build/source/src/crates/concat-media/fixtures/picture-starts-late.mov \
+            "build/out/aarch64-apple-ios-sim/$APP_NAME.app"
       - uses: actions/upload-artifact@v4
+        if: always() && matrix.target == 'aarch64-apple-ios-sim'
         with:
-          name: engine-${{ matrix.target }}
-          path: |
-            build/out
-            build/bindings
-          retention-days: 3
-          compression-level: 3
+          name: simulator-test
+          path: smoke/
+          if-no-files-found: warn
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.target == 'aarch64-apple-ios'
+        with:
+          name: unsigned-ipa
+          path: build/out/aarch64-apple-ios/*.ipa
+          if-no-files-found: error
