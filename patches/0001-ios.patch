@@ -12422,7 +12422,7 @@ index 0a584afe..d625c0c4 100644
              background: Theme.panel;
  
 diff --git a/src/scripts/ffmpeg-mobile.sh b/src/scripts/ffmpeg-mobile.sh
-index 4ac23b9a..3b43b67d 100755
+index 4ac23b9a..cce7f763 100755
 --- a/src/scripts/ffmpeg-mobile.sh
 +++ b/src/scripts/ffmpeg-mobile.sh
 @@ -4,6 +4,8 @@
@@ -12434,7 +12434,7 @@ index 4ac23b9a..3b43b67d 100755
  #
  # The result is a prefix - include/ and lib/ - that concat-media's
  # bindings take through FFMPEG_DIR, exactly as they take a Homebrew or
-@@ -11,23 +13,25 @@
+@@ -11,23 +13,29 @@
  # engine by default, outside target/, so a `cargo clean` does not cost
  # another FFmpeg build and CI's cache can keep it.
  #
@@ -12465,10 +12465,14 @@ index 4ac23b9a..3b43b67d 100755
 +# path the engine plays through, appears; iOS 15 is where Slint draws.
  android_api=${ANDROID_API:-26}
 +ios_min=${IPHONEOS_DEPLOYMENT_TARGET:-15.0}
++# Read, and then out of the environment: clang takes it to mean "for iOS",
++# also for the small tools FFmpeg builds to run on this Mac (bin2c), and
++# macOS kills those as they start. The phone's own code is told by flag.
++unset IPHONEOS_DEPLOYMENT_TARGET
  jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
  
  work=${FFMPEG_WORK_DIR:-$workspace/vendor/ffmpeg/src}
-@@ -40,7 +44,7 @@ if [ ! -f "$src/configure" ]; then
+@@ -40,7 +48,7 @@ if [ ! -f "$src/configure" ]; then
    tar -xf "$work/ffmpeg-$version.tar.xz" -C "$work"
  fi
  
@@ -12477,7 +12481,7 @@ index 4ac23b9a..3b43b67d 100755
  build=$work/build-$target
  rm -rf "$build"
  mkdir -p "$build"
-@@ -54,8 +58,8 @@ common=(
+@@ -54,8 +62,8 @@ common=(
    --enable-static --disable-shared --enable-pic
    --disable-programs --disable-doc
    --disable-debug
@@ -12488,7 +12492,7 @@ index 4ac23b9a..3b43b67d 100755
    --enable-zlib --disable-bzlib --disable-lzma
    --disable-iconv --disable-sdl2 --disable-xlib --disable-libxcb
    --disable-vulkan --disable-opencl --disable-vaapi --disable-vdpau
-@@ -90,6 +94,26 @@ case "$target" in
+@@ -90,6 +98,26 @@ case "$target" in
        --extra-cflags="-fno-omit-frame-pointer" \
        --extra-ldflags="-Wl,-z,max-page-size=16384")
      ;;
