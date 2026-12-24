@@ -1,0 +1,88 @@
+# What ios.yml and simulator.yml both do, for a target each. They are apart so
+# that one can be run again while the other is still going.
+name: Build
+
+on:
+  workflow_call:
+    inputs:
+      target: { type: string, required: true }
+      runner: { type: string, required: true }
+
+permissions:
+  contents: read
+
+env:
+  BUILD_NUMBER: ${{ github.run_number }}
+
+jobs:
+  build:
+    name: ${{ inputs.target }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Source
+        run: scripts/fetch.sh
+      - name: Tools
+        run: |
+          command -v cmake || brew install cmake
+          xcodebuild -version
+          (cd build/source/src && rustc --version)
+
+      # Restored and saved apart, so a finished FFmpeg is kept whatever
+      # happens to the Rust build after it.
+      - name: FFmpeg (cached)
+        id: ffmpeg
+        uses: actions/cache/restore@v4
+        with:
+          path: build/ffmpeg
+          key: ffmpeg-${{ inputs.target }}-${{ hashFiles('build/source/src/scripts/ffmpeg-mobile.sh') }}
+      - name: FFmpeg
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        run: |
+          source port.env
+          IPHONEOS_DEPLOYMENT_TARGET=$MIN_IOS FFMPEG_WORK_DIR="$PWD/build/ffmpeg-src" \
+            build/source/src/scripts/ffmpeg-mobile.sh ${{ inputs.target }} "$PWD/build/ffmpeg/${{ inputs.target }}"
+      - name: FFmpeg (save)
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/ffmpeg
+          key: ${{ steps.ffmpeg.outputs.cache-primary-key }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: build/source/src
+          key: ${{ inputs.target }}
+          cache-on-failure: true
+
+      - name: App
+        run: |
+          set -o pipefail
+          scripts/build.sh ${{ inputs.target }} 2>&1 | tee build.log
+      - name: The errors, on the run's page
+        if: failure()
+        run: |
+          { echo '```'; grep -E -A12 '^error|ld: |Undefined symbols' build.log | head -150; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Start it, export a clip and photograph it
+        if: inputs.target == 'aarch64-apple-ios-sim'
+        timeout-minutes: 40
+        run: |
+          source port.env
+          scripts/smoke.sh --out smoke --wait 30 \
+            --export build/source/src/crates/concat-media/fixtures/picture-starts-late.mov \
+            "build/out/aarch64-apple-ios-sim/$APP_NAME.app"
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.target == 'aarch64-apple-ios-sim'
+        with:
+          name: simulator-test
+          path: smoke/
+          if-no-files-found: warn
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.target == 'aarch64-apple-ios'
+        with:
+          name: unsigned-ipa
+          path: build/out/aarch64-apple-ios/*.ipa
+          if-no-files-found: error
