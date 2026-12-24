@@ -33,7 +33,7 @@ On an Apple silicon Mac with Xcode, [rustup](https://rustup.rs) and `brew instal
 ```sh
 scripts/build.sh aarch64-apple-ios       # build/out/aarch64-apple-ios/*.ipa
 scripts/build.sh aarch64-apple-ios-sim   # for the simulator
-scripts/smoke.sh build/out/aarch64-apple-ios-sim/Splicewell.app
+scripts/smoke.sh --export tests/upright.mp4 build/out/aarch64-apple-ios-sim/Splicewell.app
 ```
 
 ## Take a newer Concat

@@ -3,7 +3,7 @@ name: iOS
 on:
   push:
     branches: [main, "claude/**"]
-    paths-ignore: ["**.md", .github/workflows/simulator.yml]
+    paths-ignore: ["**.md", .github/workflows/simulator.yml, "tests/**", scripts/smoke.sh, scripts/colours.py]
   pull_request:
   workflow_dispatch:
 
