@@ -293,7 +293,11 @@ if [ -n "$export_clip" ]; then
   launch_pid=$!
   sleep 20
   kill -0 "$launch_pid" 2>/dev/null || fail "the app did not stay up with the project open"
-  xcrun simctl io "$device" screenshot "$out/2-editor.png" > /dev/null 2>&1 || true
+  xcrun simctl io "$device" screenshot "$out/2-editor.png" > /dev/null 2>&1 \
+    || fail "no screenshot of the editor"
+  if [ "$(basename "$export_clip")" = upright.mp4 ]; then
+    python3 "$(dirname "$0")/colours.py" "$out/2-editor.png" || fail "the preview does not show the clip"
+  fi
   app_log "$before" "$out/editor.log" || true
   if found=$(grep -E -m 5 "$fatal" "$out/editor.log"); then
     fail "the editor failed: $(head -n 1 <<< "$found")"
