@@ -20,14 +20,17 @@ env:
 jobs:
   build:
     name: ${{ matrix.name }}
-    runs-on: macos-15
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { target: aarch64-apple-ios, name: iPhone and iPad }
-          - { target: aarch64-apple-ios-sim, name: Simulator test }
+          # Cross-compiled, so any Mac will do, and GitHub's Apple silicon
+          # ones are short: the .ipa does not wait for one.
+          - { target: aarch64-apple-ios, name: iPhone and iPad, runner: macos-15-intel }
+          # Runs what it builds, which is for Apple silicon.
+          - { target: aarch64-apple-ios-sim, name: Simulator test, runner: macos-15 }
     steps:
       - uses: actions/checkout@v4
       - name: Source
